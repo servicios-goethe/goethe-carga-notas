@@ -52,7 +52,7 @@
 | 4.1 | **Guardar borrador**: sube filas con `EstadoCarga=borrador` (solo celdas con valor; Ausente sube igual) | Nuevo: upsert transaccional + `Auditoria`. | 3 | ☐ |
 | 4.2 | **Finalizar carga**: exige todo completo, confirma, sube TODO con `EstadoCarga=cerrado` + `FechaCierre` | Nuevo: cierre **server-side** por curso×evaluación (CRÍTICA-2): rechazar toda escritura posterior. | 3 | ☐ |
 | 4.3 | Carga cerrada: grilla y botones bloqueados, subtítulo "carga finalizada", aviso al entrar | — | 3-4 | ☐ |
-| 4.4 | Borrador local (localStorage) por curso+materia+evaluación: restaura al volver, aviso "Borrador recuperado" | Nuevo: puede simplificarse (el borrador vive en el server), pero el docente no debe perder tipeo por un F5. | 4 | ☐ |
+| 4.4 | **Copia local automática** (desde v2026-12-02.1, M-06): cada cambio se copia al navegador; se recupera tras recarga o re-login por sesión vencida, con aviso; lo guardado en Sheets después manda; se borra al confirmarse un guardado; aislada por docente. El re-sync posterior a guardar conserva la selección. | Nuevo: el borrador vive en el servidor (autoguardado con transacciones), pero sin perder tipeo por un F5 ni por vencimiento de sesión. | 4 | ☐ |
 | 4.5 | Identificación de la carga: `CargaID = evaluacionId-DNI-consignaId` | Pasa a ser el `LegacyId` en el ETL. | 2, 5 | ☐ |
 | 4.6 | `DocenteEmail` lo firma el servidor con el email del token (no confiable del cliente) | Igual en el nuevo (identidad de la cookie). | 3 | ☐ |
 

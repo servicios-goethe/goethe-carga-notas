@@ -44,7 +44,7 @@ const APP_CONFIG = {
 // fuerza a los navegadores/iframes a bajar el archivo nuevo en vez de servir
 // una copia cacheada. Sin esto, un iframe embebido (Treffpunkt) puede seguir
 // mostrando una version vieja por minutos u horas.
-const APP_VERSION = "2026-11-25.1";
+const APP_VERSION = "2026-12-02.3";
 const ALLOWED_DOMAIN = "goethe.edu.ar";
 const storagePrefix = "goethe-mapa-aprendizajes";
 const scriptUrlStorageKey = `${storagePrefix}||apps-script-url`;
@@ -1296,6 +1296,9 @@ function validateFinalLoad() {
 }
 
 function sendCargaRows(rows, labels) {
+  const draftKey = storageKey();
+  window.clearTimeout(autosaveTimer);
+  autosaveTimer = null;
   showSaveModal(labels.title, labels.message(rows.length), "Enviando...");
   saveStatus.textContent = labels.status(rows.length);
   sheetsPost("saveCargas", rows)
@@ -1309,6 +1312,7 @@ function sendCargaRows(rows, labels) {
         showSaveModal(labels.successTitle, `${check.confirmed}/${check.expected} registros quedaron guardados en Sheets.`, "Listo", true);
         saveStatus.textContent = `${labels.successTitle} (${check.confirmed}/${check.expected} filas)`;
         if (rows.some(row => row.EstadoCarga === "cerrado")) closedNoticeKey = stateKey();
+        try { localStorage.removeItem(draftKey); } catch {}
         syncFromSheets();
       } else if (check.confirmed === 0) {
         showSaveModal("No se pudo guardar", `No quedo ningun registro en Sheets. Suele pasar cuando la sesion vencio: cerra este aviso, volve a iniciar sesion con tu cuenta @${ALLOWED_DOMAIN} y proba de nuevo.`, "Error", true);
@@ -1379,33 +1383,125 @@ function applyCargaRows(rows) {
   return applied;
 }
 
+// Copia local automatica de la grilla (localStorage), para que una recarga,
+// el cierre del iframe o el re-login por sesion vencida no pierdan lo tipeado.
+// No reemplaza a "Guardar borrador": hasta guardar, nada llega a Sheets. Se
+// borra cuando un guardado en Sheets se confirma completo.
 function saveLocalDraft() {
+  const rows = state[stateKey()];
+  if (!courseFilter.value || !rows) return false;
   const payload = {
+    version: 2,
     savedAt: new Date().toISOString(),
+    email: docenteEmail,
     context: selectedContext(),
-    cargas: buildCargaRows("borrador")
+    alumnos: rows.map(alumno => ({
+      dni: alumno.dni,
+      estadoAlumno: alumno.estadoAlumno,
+      observacion: alumno.observacion,
+      scores: { ...alumno.scores }
+    }))
   };
-  localStorage.setItem(storageKey(), JSON.stringify(payload));
-  return payload;
-}
-
-function restoreLocalDraft(showStatus = true) {
-  const raw = localStorage.getItem(storageKey());
-  if (!raw) return false;
-
   try {
-    const payload = JSON.parse(raw);
-    applyCargaRows(payload.cargas || []);
-    if (showStatus) {
-      const date = new Date(payload.savedAt).toLocaleString("es-AR");
-      saveStatus.textContent = `Borrador recuperado ${date}`;
-    }
+    localStorage.setItem(storageKey(), JSON.stringify(payload));
     return true;
-  } catch {
-    localStorage.removeItem(storageKey());
+  } catch (error) {
+    debugLog("No se pudo guardar la copia local:", error.message);
     return false;
   }
 }
+
+let autosaveTimer = null;
+
+// Armado a mano: toLocaleTimeString respeta la configuracion regional del
+// navegador y en algunos equipos sale "11:06 a. m." en vez de 24 h.
+function horaCorta(date) {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function scheduleLocalAutosave() {
+  window.clearTimeout(autosaveTimer);
+  autosaveTimer = window.setTimeout(flushLocalAutosave, 500);
+}
+
+function flushLocalAutosave() {
+  if (autosaveTimer === null) return;
+  window.clearTimeout(autosaveTimer);
+  autosaveTimer = null;
+  if (saveLocalDraft()) {
+    saveStatus.textContent = `Recordá tocar "Guardar borrador" · último cambio ${horaCorta(new Date())}`;
+  }
+}
+
+function restoreLocalDraft(showStatus = true) {
+  let payload;
+  try {
+    payload = JSON.parse(localStorage.getItem(storageKey()) || "null");
+  } catch {
+    try { localStorage.removeItem(storageKey()); } catch {}
+    return false;
+  }
+  if (!payload) return false;
+  if (payload.email && docenteEmail && payload.email !== docenteEmail) return false;
+
+  // Formato anterior: copias que la version vieja nunca borraba al guardar,
+  // casi siempre ya subidas a Sheets. Se aplican como antes, sin anunciarlas.
+  if (!payload.alumnos) {
+    applyCargaRows(payload.cargas || []);
+    return true;
+  }
+  applyDraftSnapshot(payload);
+  if (showStatus) {
+    const date = new Date(payload.savedAt);
+    const dia = `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}`;
+    saveStatus.textContent = `Recuperamos tus cambios del ${dia} ${horaCorta(date)} · recordá tocar "Guardar borrador"`;
+  }
+  return true;
+}
+
+// Lo guardado en Sheets DESPUES de la copia local (otra sesion u otro equipo)
+// manda; el resto sale de la copia, incluidas las celdas que el docente borro.
+function applyDraftSnapshot(payload) {
+  const draftTime = Date.parse(payload.savedAt) || 0;
+  const remoteTimes = remoteSaveTimesForSelection();
+  const newerInSheets = key => (remoteTimes.get(key) || 0) > draftTime;
+  const byDni = new Map((state[stateKey()] || []).map(alumno => [normalizeDniKey(alumno.dni), alumno]));
+
+  payload.alumnos.forEach(draft => {
+    const alumno = byDni.get(normalizeDniKey(draft.dni));
+    if (!alumno) return;
+    Object.entries(draft.scores || {}).forEach(([scoreKey, value]) => {
+      if (!(scoreKey in alumno.scores)) return;
+      if (newerInSheets(`${normalizeDniKey(alumno.dni)}||${normalizeHeader(scoreKey)}`)) return;
+      alumno.scores[scoreKey] = value;
+    });
+    if (newerInSheets(`${normalizeDniKey(alumno.dni)}||*`)) return;
+    alumno.estadoAlumno = normalizeEstadoAlumno(draft.estadoAlumno || alumno.estadoAlumno);
+    alumno.observacion = draft.observacion ?? alumno.observacion;
+  });
+}
+
+// Fecha de guardado en Sheets por alumno×consigna (y la mas reciente por
+// alumno en `dni||*`) del curso y la evaluacion seleccionados.
+function remoteSaveTimesForSelection() {
+  const curso = courseFilter.value;
+  const evaluacionId = currentEvaluationId();
+  const times = new Map();
+  cargas
+    .filter(row => row.Curso === curso && (row.EvaluacionID === evaluacionId || row.EvaluacionID === evaluationFilter.value))
+    .forEach(row => {
+      const time = Date.parse(row.FechaGuardado) || 0;
+      const dni = normalizeDniKey(row.DNI);
+      times.set(`${dni}||${normalizeHeader(row.ConsignaID)}`, time);
+      times.set(`${dni}||*`, Math.max(times.get(`${dni}||*`) || 0, time));
+    });
+  return times;
+}
+
+window.addEventListener("pagehide", flushLocalAutosave);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushLocalAutosave();
+});
 
 // Aplica a la grilla actual las cargas remotas (array global `cargas`) que
 // corresponden al curso + evaluacion seleccionados. Se llama al construir el
@@ -1971,8 +2067,8 @@ async function ensureCargasForCourse(curso) {
     invalidateStateForCourse(curso);
     if (courseFilter.value === curso) {
       ensureGridState();
-      restoreLocalDraft(false);
       saveStatus.textContent = "Sheets sincronizado";
+      restoreLocalDraft();
       closeSaveModal();
     }
   } catch (error) {
@@ -2006,6 +2102,7 @@ async function syncFromSheets({ showLoading = false } = {}) {
     // backend sin parametro devolveria TODAS las cargas (6000+ filas y
     // creciendo), que es exactamente lo que tiro abajo el bootstrap.
     const cursoInicial = courseFilter.value || "";
+    const previous = selectedContext();
     const bundle = await fetchBootstrapBundle(cursoInicial || "__sin_curso__");
     debugLog("Sync recibido | alumnos:", bundle.alumnos.length, "| mapas:", bundle.mapas.length, "| cargas:", bundle.cargas.length, `(curso: ${cursoInicial || "ninguno"})`, "| admins:", bundle.admins.length);
     applyImportedAlumnos(normalizeSheetRows(bundle.alumnos));
@@ -2014,6 +2111,15 @@ async function syncFromSheets({ showLoading = false } = {}) {
     applyImportedAdmins(bundle.admins);
     cargasLoadedCursos = new Set(cursoInicial ? [cursoInicial] : []);
     saveStatus.textContent = admins.length ? "Sheets sincronizado" : "Sheets sincronizado - falta publicar Admins";
+    // Re-sync a mitad de sesion (despues de guardar o de un re-login por
+    // sesion vencida): volver a la grilla en la que estaba el docente en vez
+    // de dejarlo en "Elegi materia...", que parecia que se habia perdido todo.
+    if (previous.curso) {
+      focusEvaluationInFilters(previous.materia, previous.evaluacion, [previous.curso]);
+      renderHeader();
+      renderBody();
+      restoreLocalDraft();
+    }
     if (showLoading) closeSaveModal();
   } catch (error) {
     saveStatus.textContent = "Error al sincronizar Sheets";
@@ -2297,9 +2403,11 @@ table.addEventListener("input", event => {
     alumno.scores[scoreKey] = target.tagName === "INPUT" ? normalizeNumericInput(target.value) : target.value.trim();
     saveStatus.textContent = "Cambios sin guardar";
     updateRenderedStudentRow(id);
+    scheduleLocalAutosave();
   } else if (target.dataset.field) {
     alumno[target.dataset.field] = target.value;
     saveStatus.textContent = "Cambios sin guardar";
+    scheduleLocalAutosave();
   }
 });
 
@@ -2314,6 +2422,7 @@ table.addEventListener("change", event => {
     if (value === NO_RESUELTO) target.value = NO_RESUELTO;
     saveStatus.textContent = "Cambios sin guardar";
     updateRenderedStudentRow(id);
+    scheduleLocalAutosave();
     return;
   } else if (target.dataset.field) {
     alumno[target.dataset.field] = target.dataset.field === "estadoAlumno" ? normalizeEstadoAlumno(target.value) : target.value;
@@ -2322,6 +2431,7 @@ table.addEventListener("change", event => {
   }
   saveStatus.textContent = "Cambios sin guardar";
   renderBody();
+  scheduleLocalAutosave();
 });
 
 // Materia/Periodo/Evaluacion son pasos que cascadean hacia abajo (cada uno
