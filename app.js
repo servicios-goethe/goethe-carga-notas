@@ -44,7 +44,7 @@ const APP_CONFIG = {
 // fuerza a los navegadores/iframes a bajar el archivo nuevo en vez de servir
 // una copia cacheada. Sin esto, un iframe embebido (Treffpunkt) puede seguir
 // mostrando una version vieja por minutos u horas.
-const APP_VERSION = "2026-12-02.2";
+const APP_VERSION = "2026-12-02.3";
 const ALLOWED_DOMAIN = "goethe.edu.ar";
 const storagePrefix = "goethe-mapa-aprendizajes";
 const scriptUrlStorageKey = `${storagePrefix}||apps-script-url`;
@@ -1429,7 +1429,7 @@ function flushLocalAutosave() {
   window.clearTimeout(autosaveTimer);
   autosaveTimer = null;
   if (saveLocalDraft()) {
-    saveStatus.textContent = `Guardado por última vez ${horaCorta(new Date())}`;
+    saveStatus.textContent = `Recordá tocar "Guardar borrador" · último cambio ${horaCorta(new Date())}`;
   }
 }
 
@@ -1454,7 +1454,7 @@ function restoreLocalDraft(showStatus = true) {
   if (showStatus) {
     const date = new Date(payload.savedAt);
     const dia = `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}`;
-    saveStatus.textContent = `Recuperamos los cambios guardados por última vez el ${dia} ${horaCorta(date)}`;
+    saveStatus.textContent = `Recuperamos tus cambios del ${dia} ${horaCorta(date)} · recordá tocar "Guardar borrador"`;
   }
   return true;
 }
