@@ -44,7 +44,7 @@ const APP_CONFIG = {
 // fuerza a los navegadores/iframes a bajar el archivo nuevo en vez de servir
 // una copia cacheada. Sin esto, un iframe embebido (Treffpunkt) puede seguir
 // mostrando una version vieja por minutos u horas.
-const APP_VERSION = "2026-12-02.1";
+const APP_VERSION = "2026-12-02.2";
 const ALLOWED_DOMAIN = "goethe.edu.ar";
 const storagePrefix = "goethe-mapa-aprendizajes";
 const scriptUrlStorageKey = `${storagePrefix}||apps-script-url`;
@@ -1413,6 +1413,12 @@ function saveLocalDraft() {
 
 let autosaveTimer = null;
 
+// Armado a mano: toLocaleTimeString respeta la configuracion regional del
+// navegador y en algunos equipos sale "11:06 a. m." en vez de 24 h.
+function horaCorta(date) {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
 function scheduleLocalAutosave() {
   window.clearTimeout(autosaveTimer);
   autosaveTimer = window.setTimeout(flushLocalAutosave, 500);
@@ -1423,8 +1429,7 @@ function flushLocalAutosave() {
   window.clearTimeout(autosaveTimer);
   autosaveTimer = null;
   if (saveLocalDraft()) {
-    const hora = new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
-    saveStatus.textContent = `Sin guardar en Sheets · copia local ${hora}`;
+    saveStatus.textContent = `Guardado por última vez ${horaCorta(new Date())}`;
   }
 }
 
@@ -1447,8 +1452,9 @@ function restoreLocalDraft(showStatus = true) {
   }
   applyDraftSnapshot(payload);
   if (showStatus) {
-    const date = new Date(payload.savedAt).toLocaleString("es-AR");
-    saveStatus.textContent = `Recuperamos cambios sin guardar del ${date} · falta "Guardar borrador"`;
+    const date = new Date(payload.savedAt);
+    const dia = `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}`;
+    saveStatus.textContent = `Recuperamos los cambios guardados por última vez el ${dia} ${horaCorta(date)}`;
   }
   return true;
 }
