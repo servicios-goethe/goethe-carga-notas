@@ -75,6 +75,7 @@
 | 6.1 | **Exportar grilla a XLSX** (curso actual: alumnos, estados, notas, totales, observaciones) | Nuevo: server-side (ClosedXML). Nombre de archivo con curso+evaluación+fecha. | 3 | ☐ |
 | 6.2 | Import de alumnos por CSV (masivo, valida DNI duplicados) | Nuevo: ABM + import; definir si sigue siendo CSV manual o llega de otro sistema. | 3 | ☐ |
 | 6.3 | Import de mapas y de cargas por CSV (herramienta de admin/debug) | Probablemente muere después del ETL; confirmar antes de descartar. | 5 | ☐ |
+| 6.4 | **Importar notas de un cuestionario de Moodle** (M-08, script externo `etl/moodle_a_cargas.py`; ver `docs/ETL_MOODLE.md`) | Nuevo: importador en la app para admins, con las mismas validaciones (máximos, incrementos, suma, identidad por email, no pisar cargas manuales ni cursos finalizados) y vista previa antes de confirmar. | 3-4 | ☐ |
 
 ## 7. Plataforma / operación
 
